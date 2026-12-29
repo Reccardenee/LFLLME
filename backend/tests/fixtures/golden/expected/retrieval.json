@@ -1,0 +1,13 @@
+{
+  "description": "Expected retrieval sets for golden queries — used to compute recall@5/precision/mrr. Keys are chunk content markers.",
+  "version": "1.0.0",
+  "queries": {
+    "golden-basic-001": ["marco_age_34"],
+    "golden-graph-001": ["distrust_event", "relationship_distrusts"],
+    "golden-temporal-001": ["trust_08_ch1"],
+    "golden-contradiction-001": ["marco_age_34"],
+    "golden-knowledge-002": ["constraint_reveal_after_30"],
+    "golden-long-001": ["letter_ch1"],
+    "golden-research-001": ["research_roman"]
+  }
+}

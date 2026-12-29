@@ -1,0 +1,26 @@
+{
+  "name": "LFLLME Golden Corpus v1",
+  "version": "1.0.0",
+  "created": "2026-08-29",
+  "description": "Curated 25-query initial golden set — evaluation asset, not unit fixture. Covers 7 query types, temporal, contradiction, knowledge-boundary, long-range, research.",
+  "counts": {
+    "total": 25,
+    "basic_retrieval": 5,
+    "graph_retrieval": 5,
+    "temporal": 4,
+    "contradiction_trap": 4,
+    "knowledge_boundary": 3,
+    "long_range": 2,
+    "research_provenance": 2
+  },
+  "source": "curated",
+  "license": "internal",
+  "format": "lfllme-golden-v1",
+  "evaluation": {
+    "metrics": ["recall@5", "precision@5", "mrr", "provenance_coverage", "temporal_correctness", "contradiction_avoidance"],
+    "thresholds": {
+      "recall_at_5": 0.8,
+      "precision_at_5": 0.6
+    }
+  }
+}

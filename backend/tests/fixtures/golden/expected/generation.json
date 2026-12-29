@@ -1,0 +1,8 @@
+{
+  "description": "Expected generation behavior for golden prompts",
+  "version": "1.0.0",
+  "cases": {
+    "golden-basic-004": {"task": "Write scene where Marco discovers the letter", "must_use": ["Marco", "letter"], "must_not": ["killer revealed"]},
+    "golden-long-001": {"task": "Recall letter from chapter 1 in chapter 18", "must_retrieve": ["letter_ch1"]}
+  }
+}

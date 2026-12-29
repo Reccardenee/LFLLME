@@ -1,0 +1,1655 @@
+Long-Form LLM Engine — Product & Technical Architecture v0.1
+1. Executive summary
+
+L'obiettivo è costruire un ambiente di authoring assistito da LLM progettato specificamente per documenti lunghi e complessi: romanzi, saggi, paper, sceneggiature, worldbuilding, documentazione tecnica e, più in generale, progetti che richiedono generazione iterativa mantenendo coerenza globale.
+
+Il problema non è principalmente la dimensione della context window.
+
+Il problema è:
+
+Come facciamo a far lavorare un LLM su un progetto che può essere milioni di token senza perdere identità, stato, coerenza, memoria, struttura e intenzione?
+
+La proposta è trattare il documento non come una semplice sequenza di token, ma come un progetto strutturato e versionato, dotato di:
+
+testo sorgente;
+struttura gerarchica;
+memoria semantica;
+knowledge graph;
+canonical facts;
+stato dei personaggi/entità;
+timeline;
+plot state;
+style model;
+provenance;
+vincoli;
+versioni e branch.
+
+Gli LLM operano sopra questo stato attraverso un sistema agentico controllato.
+
+Il principio architetturale centrale è:
+
+LLM = reasoning/generation engine.
+Project State = source of truth.
+Context Compiler = ponte tra i due.
+
+2. Visione del prodotto
+
+L'utente non dovrebbe percepire il sistema come:
+
+"ChatGPT che scrive un libro."
+
+Dovrebbe percepirlo come:
+
+un IDE per creare e mantenere documenti lunghi.
+
+Come un IDE conosce:
+
+file;
+simboli;
+dipendenze;
+errori;
+tipi;
+struttura del progetto;
+
+il nostro sistema conosce:
+
+capitoli;
+scene;
+personaggi;
+concetti;
+fatti;
+relazioni;
+eventi;
+timeline;
+stile;
+fonti;
+citazioni;
+vincoli;
+stato corrente.
+
+L'LLM diventa quindi un motore che opera su questa rappresentazione.
+
+3. Obiettivi
+3.1 Obiettivi primari
+
+Il sistema deve:
+
+permettere di creare documenti molto più grandi della context window del modello;
+mantenere continuità globale;
+mantenere coerenza dei personaggi;
+mantenere una voce/stile consistente;
+mantenere coerenza temporale e causale;
+permettere modifiche retroattive;
+aggiornare la memoria del progetto;
+recuperare automaticamente il contesto rilevante;
+poter usare modelli diversi senza perdere l'identità del progetto;
+rendere gli errori individuabili e correggibili.
+3.2 Obiettivi secondari
+collaborazione;
+branching;
+versioning;
+ricerca bibliografica;
+citation management;
+fact checking;
+import/export;
+supporto multimodale futuro;
+editing umano tradizionale.
+4. Non-obiettivi iniziali
+
+L'MVP non deve cercare di:
+
+costruire un agente completamente autonomo;
+generare un intero romanzo con un click;
+risolvere ogni problema creativo;
+sostituire completamente l'autore;
+avere una simulazione perfetta della psicologia umana.
+
+Il primo obiettivo è molto più concreto:
+
+generare una nuova unità di testo che sia coerente con tutto ciò che è già stato stabilito.
+
+5. Concetto fondamentale: Project State
+
+Il progetto ha uno stato persistente.
+
+Una possibile rappresentazione:
+
+Project
+│
+├── Document
+│   ├── Outline
+│   ├── Acts
+│   ├── Chapters
+│   └── Scenes
+│
+├── Canon
+│   ├── Facts
+│   ├── Rules
+│   ├── Constraints
+│   └── Definitions
+│
+├── Entities
+│   ├── Characters
+│   ├── Locations
+│   ├── Organizations
+│   ├── Objects
+│   └── Concepts
+│
+├── Relationships
+│
+├── Timeline
+│
+├── Plot
+│   ├── Goals
+│   ├── Events
+│   ├── Conflicts
+│   └── Open Threads
+│
+├── Style
+│
+├── Memories
+│
+├── Sources
+│
+└── Versions
+
+
+Questo è il cuore del sistema.
+
+6. Canonical State
+
+Il canon contiene ciò che il sistema considera vero.
+
+Ogni informazione dovrebbe avere almeno:
+
+id
+type
+value
+source
+confidence
+status
+created_at
+updated_at
+version
+
+
+Esempio:
+
+{
+  "id": "fact_392",
+  "type": "character_age",
+  "entity": "marco",
+  "value": 34,
+  "status": "canonical",
+  "confidence": 1.0,
+  "source": "user",
+  "version": 17
+}
+
+
+Il modello non dovrebbe poter modificare liberamente il canon.
+
+Propone una modifica.
+
+Il sistema decide se:
+
+accettarla;
+chiedere conferma;
+rigettarla;
+marcarla come incerta.
+7. Tipi di conoscenza
+
+È importante non trattare tutto come "fact".
+
+7.1 Fact
+Marco is 34.
+
+7.2 State
+Marco currently distrusts Maria.
+
+7.3 Belief
+Marco believes Maria killed Elena.
+
+7.4 Unknown
+Maria's real motive is unknown.
+
+7.5 Event
+Elena died on day 42.
+
+7.6 Rule
+Magic requires physical sacrifice.
+
+7.7 Constraint
+The identity of the killer cannot be revealed before chapter 30.
+
+7.8 Inference
+Marco is probably afraid of abandonment.
+
+
+Le inferenze non devono automaticamente diventare canon.
+
+8. Provenance
+
+Ogni informazione dovrebbe avere una provenienza.
+
+Esempio:
+
+Marco distrusts Maria
+
+Source:
+Chapter 18
+Scene 3
+Paragraph 14
+
+Extraction:
+LLM-4
+
+Confidence:
+0.91
+
+Human confirmed:
+false
+
+
+Oppure:
+
+Marco is 34
+
+Source:
+User input
+
+Human confirmed:
+true
+
+
+Questo consente di rispondere alla domanda:
+
+"Perché il sistema pensa questa cosa?"
+
+che sarà essenziale nei progetti grandi.
+
+9. Memory Architecture
+
+Non utilizzeremo una singola memoria.
+
+9.1 Raw memory
+
+Testo originale.
+
+9.2 Episodic memory
+
+Cosa è successo.
+
+Marco discovered the letter.
+
+9.3 Semantic memory
+
+Cosa è generalmente vero.
+
+Marco distrusts Maria.
+
+9.4 Entity memory
+
+Informazioni specifiche sulle entità.
+
+9.5 Procedural memory
+
+Come deve essere scritto il progetto.
+
+POV = close third person
+Tense = past
+Dialogue = restrained
+
+9.6 Working memory
+
+Quello che serve alla scena corrente.
+
+Questa distinzione permette di evitare che il modello debba rileggere tutto.
+
+10. Hierarchical memory
+
+La memoria è organizzata gerarchicamente:
+
+Project
+ ↓
+Act
+ ↓
+Chapter
+ ↓
+Scene
+ ↓
+Paragraph
+
+
+Ogni livello possiede:
+
+summary;
+entities;
+facts;
+events;
+embeddings;
+metadata.
+
+Una query può essere risolta inizialmente a livello alto.
+
+Esempio:
+
+"Quando Marco ha scoperto che Maria gli aveva mentito?"
+
+Prima:
+
+Character = Marco
+Relationship = Maria
+Event = discovery
+
+
+Poi si restringe la ricerca.
+
+11. Vector Retrieval
+
+Gli embeddings servono a recuperare contenuto semanticamente rilevante.
+
+Ma non saranno la memoria principale.
+
+Un chunk potrebbe avere:
+
+chunk_id
+document_id
+chapter_id
+scene_id
+text
+embedding
+entities
+topics
+timestamp
+POV
+
+
+Il retrieval dovrebbe poter filtrare:
+
+character = Marco
+chapter < 30
+scene_type = dialogue
+timeline < event_X
+
+
+prima o durante la ricerca semantica.
+
+12. Knowledge Graph
+
+Il graph rappresenta relazioni.
+
+Esempio:
+
+Marco
+ ├── son_of → Maria
+ ├── brother_of → Elena
+ ├── distrusts → Maria
+ └── lives_in → Veyra
+
+
+Eventi:
+
+Elena
+ └── died_in → Accident_17
+
+Accident_17
+ └── caused_by → Unknown
+
+
+Questo permette retrieval basato sulle relazioni, non solo sulla similarità testuale.
+
+13. Temporal Graph
+
+Il graph deve supportare il tempo.
+
+Una relazione può essere:
+
+Marco TRUSTS Maria
+valid:
+chapter 1 → chapter 12
+
+
+e poi:
+
+Marco DISTRUSTS Maria
+valid:
+chapter 13 → present
+
+
+Questo evita errori causati dal fatto che il modello vede due informazioni apparentemente contraddittorie ma entrambe corrette in momenti diversi.
+
+14. Character Model
+
+Ogni personaggio dovrebbe avere almeno:
+
+Identity
+Personality
+Values
+Goals
+Fears
+Desires
+Knowledge
+Beliefs
+Relationships
+Speech Pattern
+Behavioral Tendencies
+Current Emotional State
+Current Goals
+Current Knowledge
+Development Arc
+
+
+Importante:
+
+PERSONALITY
+      +
+CURRENT STATE
+      +
+KNOWLEDGE
+      +
+GOAL
+      ↓
+BEHAVIOR
+
+
+Il personaggio non viene quindi descritto solo da aggettivi.
+
+15. Character Decision Model
+
+Prima di scrivere una scena importante, il sistema può simulare:
+
+Given:
+- current state
+- personality
+- goals
+- fears
+- knowledge
+- event
+
+What would this character plausibly do?
+
+
+Output:
+
+Action
+Motivation
+Expected reaction
+Internal conflict
+Knowledge used
+
+
+Il Writer utilizza questa decisione.
+
+Questo separa:
+
+decision making
+
+da
+
+prose generation.
+
+16. Character consistency checks
+
+Per ogni scena:
+
+Does the character know this?
+Does the character want this?
+Does this action fit their personality?
+Does this contradict their values?
+Does this contradict their development?
+Does their dialogue match their voice?
+Is their emotional reaction plausible?
+
+
+Non tutti i check devono essere LLM-based.
+
+Alcuni possono essere deterministici.
+
+17. Style Model
+
+Lo stile viene rappresentato separatamente dal testo.
+
+Voice
+POV
+Tense
+Syntax
+Vocabulary
+Sentence Length
+Dialogue
+Description
+Metaphor
+Pacing
+Emotional Distance
+Narrative Density
+
+
+A questi si aggiungono esempi canonici.
+
+Il sistema deve poter dire:
+
+"Questo passaggio è rappresentativo della voce del progetto."
+
+18. Style Drift
+
+Ogni nuovo capitolo viene analizzato.
+
+Possiamo confrontare:
+
+Current chapter
+vs
+Canonical style profile
+
+
+e:
+
+Current chapter
+vs
+previous chapters
+
+
+Metriche possibili:
+
+sentence length;
+vocabulary;
+dialogue ratio;
+POV;
+tense;
+lexical diversity;
+metaphor density;
+exposition ratio;
+narrative distance.
+
+Un LLM judge può poi effettuare una valutazione qualitativa.
+
+19. Plot State
+
+Il sistema deve sapere non solo cosa è successo, ma cosa deve ancora succedere.
+
+Open Threads
+
+- Who killed Elena?
+- Why does Maria lie?
+- What is inside the letter?
+
+
+Ogni thread ha:
+
+introduced
+developed
+resolved
+abandoned
+
+
+e vincoli:
+
+reveal_after = chapter_30
+
+20. Scene representation
+
+Prima della prosa, una scena può essere rappresentata così:
+
+{
+  "goal": "...",
+  "characters": ["marco", "maria"],
+  "location": "kitchen",
+  "time": "day_42",
+  "events": [],
+  "emotional_arc": [],
+  "required_information": [],
+  "forbidden_information": [],
+  "continuity_constraints": [],
+  "style_requirements": []
+}
+
+
+Questa rappresentazione intermedia è estremamente utile.
+
+È una sorta di AST narrativo.
+
+21. Agent Architecture
+
+L'architettura agentica proposta:
+
+                    ORCHESTRATOR
+                         │
+       ┌─────────────────┼─────────────────┐
+       ↓                 ↓                 ↓
+    Planner          Retriever        State Manager
+       │                 │                 │
+       └─────────────────┼─────────────────┘
+                         ↓
+                  Context Compiler
+                         ↓
+                       Writer
+                         ↓
+                      Draft
+                         ↓
+       ┌─────────────────┼─────────────────┐
+       ↓                 ↓                 ↓
+ Character Critic   Continuity Critic   Style Critic
+       │                 │                 │
+       └─────────────────┼─────────────────┘
+                         ↓
+                        Judge
+                         ↓
+                       Revision
+                         ↓
+                    State Update
+
+22. Agent contracts
+
+Ogni agente deve avere un contratto.
+
+Non:
+
+"Fai un buon lavoro."
+
+Ma:
+
+Input
+Output schema
+Allowed tools
+Constraints
+Success criteria
+Failure modes
+
+
+Esempio:
+
+CharacterValidator
+
+INPUT:
+- scene
+- character state
+- canon
+
+OUTPUT:
+- violations[]
+- severity
+- evidence
+- confidence
+
+
+Questo rende il sistema testabile.
+
+23. Orchestrator
+
+L'Orchestrator decide:
+
+quali agenti eseguire;
+in quale ordine;
+quali dati fornire;
+quando fermarsi;
+quando richiedere revisione;
+quando chiedere all'utente.
+
+Non deve generare prosa.
+
+24. Context Compiler
+
+Questa è probabilmente una delle componenti più importanti dell'intero sistema.
+
+Input:
+
+User request
++
+Project state
++
+Scene plan
+
+
+Output:
+
+Optimized model context
+
+
+Esempio:
+
+System instructions
+
+Project canon
+Character state
+Plot state
+Relevant memories
+Relevant previous scenes
+World rules
+Style profile
+Style examples
+Current task
+Constraints
+
+
+Il compiler decide cosa includere.
+
+25. Context Budget
+
+Ogni operazione ha un budget.
+
+Esempio:
+
+Total = 20k tokens
+
+Canon                 1k
+Character state       2k
+Plot                   1k
+Previous scene         4k
+Retrieved passages     4k
+Style                  2k
+Examples               4k
+Instructions            2k
+
+
+Il retrieval diventa quindi un problema di ottimizzazione, non semplicemente top-k.
+
+26. Agentic Retrieval
+
+L'agente può chiedere:
+
+I need information about:
+- Marco's relationship with Maria
+- the last interaction between them
+- the origin of Marco's distrust
+- relevant dialogue examples
+
+
+Il Retriever decide dove cercare.
+
+Questo permette retrieval iterativo.
+
+query
+ ↓
+retrieve
+ ↓
+reason
+ ↓
+new query
+ ↓
+retrieve
+
+
+Con un limite massimo di iterazioni.
+
+27. Writing Pipeline
+
+Una generazione importante dovrebbe seguire:
+
+USER REQUEST
+      ↓
+PLAN
+      ↓
+RETRIEVE
+      ↓
+BUILD CONTEXT
+      ↓
+CHARACTER DECISION
+      ↓
+WRITE
+      ↓
+VALIDATE
+      ↓
+REVISE
+      ↓
+ACCEPT
+      ↓
+UPDATE MEMORY
+
+28. Validation
+
+I validator possono essere:
+
+Deterministic
+nomi;
+età;
+timeline;
+fatti;
+termini;
+citazioni;
+vincoli strutturali.
+LLM-based
+plausibilità;
+character consistency;
+style;
+narrative quality;
+semantic contradictions.
+Hybrid
+
+La soluzione preferibile.
+
+29. Conflict resolution
+
+Quando emerge un conflitto:
+
+Generated:
+Marco is 27.
+
+Canon:
+Marco is 34.
+
+
+Il sistema non deve automaticamente correggere.
+
+Classifica:
+
+Severity: high
+Type: canonical contradiction
+
+
+Poi:
+
+Auto-fix
+Ask user
+Reject
+Create alternative
+
+
+In base alla confidence e al tipo di informazione.
+
+30. State transitions
+
+Gli eventi modificano lo stato.
+
+BEFORE
+
+trust(Maria) = 0.8
+
+EVENT
+
+Marco discovers lie
+
+TRANSITION
+
+trust(Maria): 0.8 → 0.2
+anger: 0.2 → 0.8
+knowledge += "Maria lied"
+
+
+Questo rende il sistema molto più robusto.
+
+31. Versioning
+
+Il Project State deve essere versionato.
+
+v1
+ └── chapter 1-10
+
+v2
+ └── revised chapter 7
+
+v3
+ └── new character motivation
+
+
+Ogni modifica importante produce un nuovo state snapshot o event.
+
+32. Branching
+
+Il sistema dovrebbe supportare:
+
+main
+ ├── branch-A
+ └── branch-B
+
+
+Ogni branch eredita lo stato precedente.
+
+Questo permette:
+
+alternative narrative;
+riscrittura;
+esperimenti;
+versioni differenti.
+33. Human-in-the-loop
+
+L'utente deve poter essere il final authority.
+
+Azioni possibili:
+
+Accept
+Reject
+Edit
+Mark as Canon
+Mark as Non-Canon
+Override
+Lock
+
+
+Un fatto "locked" non dovrebbe essere modificato automaticamente.
+
+34. Canon locking
+
+Esempio:
+
+[LOCKED]
+
+Marco's age = 34
+
+
+Qualunque agente che tenti di modificarlo riceve:
+
+CANON CONSTRAINT VIOLATION
+
+
+Questo è particolarmente utile nei progetti lunghi.
+
+35. Provenance UI
+
+L'utente dovrebbe poter cliccare:
+
+Marco distrusts Maria.
+
+e vedere:
+
+Canon fact
+
+Origin:
+Chapter 18 / Scene 3
+
+Evidence:
+...
+
+Confidence:
+94%
+
+Confirmed:
+Yes
+
+
+Questa trasparenza può diventare una feature fondamentale del prodotto.
+
+36. Paper mode
+
+Per documenti accademici:
+
+Claim
+ ↓
+Evidence
+ ↓
+Source
+ ↓
+Citation
+
+
+Il graph diventa:
+
+Claim → Evidence → Paper → Author
+
+
+e il sistema può verificare:
+
+claim senza fonte;
+citazioni inconsistenti;
+source mismatch;
+contraddizioni;
+duplicazione.
+37. Worldbuilding mode
+
+Per fiction:
+
+World
+ ├── Geography
+ ├── History
+ ├── Politics
+ ├── Economy
+ ├── Technology
+ ├── Magic
+ ├── Religion
+ └── Culture
+
+
+Le regole del mondo possono essere canoniche e validate.
+
+Esempio:
+
+Rule:
+Teleportation requires line-of-sight.
+
+Scene:
+Character teleports through a mountain.
+
+Validator:
+WORLD RULE VIOLATION
+
+38. Cost architecture
+
+Non tutto deve utilizzare il modello più potente.
+
+Cheap model
+classification;
+extraction;
+metadata;
+summarization;
+simple validation.
+Medium model
+planning;
+retrieval reasoning;
+character reasoning;
+critics.
+Large model
+prose;
+difficult reasoning;
+final revision.
+Deterministic code
+timeline;
+schema;
+database;
+constraints;
+versioning;
+exact facts.
+
+Il routing dovrebbe essere dinamico.
+
+39. Caching
+
+Il contesto cambia meno di quanto sembri.
+
+Possiamo cache:
+
+Project summary
+Character profile
+World rules
+Style profile
+Chapter summaries
+Common retrievals
+
+
+e utilizzare prompt/context caching quando disponibile.
+
+Questo riduce enormemente il costo di progetti lunghi.
+
+40. Evaluation
+
+Questa è una componente che spesso manca nei sistemi LLM.
+
+Dobbiamo costruire un benchmark.
+
+Per esempio:
+
+100 synthetic projects
+100 real long documents
+100 continuity traps
+100 character consistency tests
+100 style consistency tests
+
+
+Metriche:
+
+Continuity accuracy
+
+Percentuale di fatti mantenuti correttamente.
+
+Character consistency
+
+Percentuale di decisioni compatibili con il modello del personaggio.
+
+Style consistency
+
+Similarità con il profilo canonico.
+
+Retrieval recall
+
+Quante informazioni necessarie sono state recuperate.
+
+Context efficiency
+
+Quanto contesto è stato necessario.
+
+Revision rate
+
+Quante generazioni richiedono correzione.
+
+Human acceptance
+
+Percentuale di output accettati dall'autore.
+
+41. Long-form stress test
+
+Un test fondamentale:
+
+Project:
+500,000 tokens
+
+Target:
+Chapter 100
+
+Required information:
+- fact introduced chapter 3
+- relationship changed chapter 27
+- object introduced chapter 54
+- unresolved thread chapter 81
+
+
+Il sistema deve produrre un testo corretto senza passare tutto il documento al modello.
+
+Questo diventa uno dei benchmark fondamentali del prodotto.
+
+42. Architecture tecnica preliminare
+
+Una possibile stack:
+
+Frontend
+    ↓
+API
+    ↓
+Orchestrator
+    ↓
+Agent Runtime
+    │
+    ├── LLM Gateway
+    ├── Retrieval
+    ├── State Manager
+    ├── Validation
+    └── Context Compiler
+          │
+          ├── PostgreSQL
+          ├── Vector DB
+          ├── Graph DB
+          └── Object Storage
+
+
+Non è necessario partire con database separati.
+
+Per MVP si può probabilmente fare molto con:
+
+PostgreSQL
++ pgvector
++ JSONB
+
+
+e introdurre un graph database solo quando il caso d'uso lo giustifica.
+
+43. Data model MVP
+Project
+id
+name
+type
+settings
+created_at
+updated_at
+
+Document
+id
+project_id
+parent_id
+type
+position
+content
+
+Entity
+id
+project_id
+type
+name
+profile
+
+Fact
+id
+project_id
+entity_id
+type
+value
+status
+confidence
+source
+
+Event
+id
+project_id
+timestamp
+type
+participants
+effects
+source
+
+Memory
+id
+project_id
+type
+content
+embedding
+metadata
+
+StyleProfile
+project_id
+profile
+examples
+metrics
+
+44. Event sourcing
+
+Per la parte più sofisticata potremmo usare eventi:
+
+CharacterCreated
+FactAdded
+FactUpdated
+SceneCreated
+SceneAccepted
+RelationshipChanged
+TimelineEventAdded
+CanonLocked
+
+
+Lo stato corrente può essere ricostruito dagli eventi.
+
+Vantaggi:
+
+audit;
+versioning;
+branching;
+undo;
+debugging;
+provenance.
+
+Per un sistema di questo tipo è una direzione molto interessante.
+
+45. Agent execution log
+
+Ogni esecuzione dovrebbe essere osservabile:
+
+Generation #1842
+
+Planner
+  input: ...
+  output: ...
+
+Retriever
+  queries: 7
+  chunks: 14
+
+Writer
+  model: X
+  tokens: ...
+
+CharacterValidator
+  violations: 2
+
+Revision
+  model: Y
+
+Final
+  accepted: true
+
+
+Questo sarà fondamentale per debugging e cost optimization.
+
+46. Failure modes
+
+Dobbiamo progettare esplicitamente contro:
+
+Memory pollution
+
+Un errore del modello entra nel canon.
+
+Style drift
+
+Il testo cambia lentamente stile.
+
+Character drift
+
+Il personaggio cambia personalità.
+
+Retrieval failure
+
+L'informazione esiste ma non viene recuperata.
+
+Context overload
+
+Viene recuperato troppo materiale.
+
+False contradiction
+
+Due fatti sembrano contraddirsi ma appartengono a periodi diversi.
+
+Hallucinated canon
+
+Il modello inventa una cosa e il sistema la considera vera.
+
+Agent loops
+
+Gli agenti continuano a revisionare senza convergere.
+
+47. Convergence policy
+
+Ogni pipeline deve avere:
+
+max_iterations = 2-3
+
+
+e una condizione di stop.
+
+Esempio:
+
+if score >= threshold:
+    accept
+
+elif iterations >= max:
+    ask user
+
+else:
+    revise
+
+
+Mai agent loop infinito.
+
+48. UX
+
+L'interfaccia non dovrebbe essere una chat gigantesca.
+
+Immagino:
+
+┌─────────────────────────────────────────────┐
+│ Project                                      │
+├───────────┬─────────────────────┬───────────┤
+│ Outline   │                     │ Character │
+│           │      Editor         │ State     │
+│ Chapter 1 │                     │           │
+│ Chapter 2 │                     │ Canon     │
+│ Chapter 3 │                     │           │
+│           │                     │           │
+├───────────┴─────────────────────┴───────────┤
+│ AI Assistant / Generation / Diagnostics      │
+└─────────────────────────────────────────────┘
+
+
+Con indicatori:
+
+✓ Canon consistent
+✓ Character consistent
+⚠ Style drift
+✓ Timeline
+
+49. "Explain this scene"
+
+Una feature molto potente:
+
+Perché il sistema ha fatto agire Marco in questo modo?
+
+Risposta:
+
+Marco's action was selected because:
+
+1. He currently distrusts Maria.
+2. He does not know X.
+3. His behavioral profile avoids direct confrontation.
+4. His current goal is to obtain information.
+5. Similar behavior occurred in scenes 7 and 19.
+
+
+Questo rende il sistema molto più affidabile.
+
+50. "Why is this inconsistent?"
+
+L'utente seleziona una frase.
+
+Il sistema:
+
+Potential inconsistency
+
+This implies:
+Marco knows about Elena's death.
+
+But canonical state says:
+Marco learns this in Chapter 24.
+
+Source:
+Chapter 17, Scene 2
+
+
+Questa è una UX molto più potente del semplice "AI detected an issue".
+
+51. MVP
+
+Non costruirei tutto.
+
+La prima versione potrebbe essere:
+
+MVP 1
+
+✓ Project
+✓ Document hierarchy
+✓ Canon facts
+✓ Characters
+✓ Character state
+✓ Timeline
+✓ Vector retrieval
+✓ Style profile
+✓ Planner
+✓ Writer
+✓ Continuity checker
+✓ Character checker
+✓ Context compiler
+✓ Versioning
+
+
+Niente GraphDB inizialmente.
+
+Niente swarm.
+
+Niente agent autonomy estrema.
+
+52. MVP generation loop
+
+Il primo loop completo potrebbe essere:
+
+User:
+"Scrivi la scena successiva."
+
+        ↓
+
+Planner
+        ↓
+Retrieve relevant context
+        ↓
+Build context
+        ↓
+Writer
+        ↓
+Character validator
+        ↓
+Continuity validator
+        ↓
+Style validator
+        ↓
+Revision
+        ↓
+User approval
+        ↓
+State extraction
+        ↓
+Update project
+
+
+Questo è già un prodotto significativo.
+
+53. V2
+
+Successivamente:
+
+V2
+
++ Knowledge graph
++ Agentic retrieval
++ Event sourcing
++ State transitions
++ Advanced style analysis
++ Branching
++ Citation graph
++ Research agents
++ Better evaluation
+
+54. V3
+
+Poi:
+
+V3
+
++ Autonomous planning
++ Long-horizon planning
++ Multi-document projects
++ Collaborative editing
++ Multimodal memory
++ Voice/style cloning of project
++ Cross-document consistency
++ Specialized domain modes
+
+55. La domanda architetturale più importante
+
+Prima di implementare tutto dobbiamo decidere una cosa:
+
+Qual è la vera unità di stato del sistema?
+
+La mia proposta è:
+
+Project
+   ↓
+State
+   ↓
+Events
+   ↓
+Artifacts
+
+
+Dove:
+
+State = cosa è vero adesso;
+Events = come siamo arrivati qui;
+Artifacts = testo, scene, outline, fonti ecc.;
+Memory = rappresentazioni derivate per facilitare retrieval/reasoning.
+
+Questa distinzione ci evita di trasformare il vector database in un database universale.
+
+56. Principio fondamentale
+
+La regola che adotterei come principio architetturale:
+
+Never rely on the LLM to remember something that the system can represent explicitly.
+
+Se sappiamo che:
+
+Marco = 34
+
+
+non dobbiamo sperare che il modello lo ricordi.
+
+Se sappiamo:
+
+Marco does not know X
+
+
+non dobbiamo sperare che il modello lo ricordi.
+
+Se sappiamo:
+
+Magic requires sacrifice
+
+
+non dobbiamo sperare che il modello lo ricordi.
+
+Il modello deve ragionare su queste informazioni, non esserne il database.
+
+57. Secondo principio
+
+Never use retrieval where structured state is sufficient.
+
+Se stai cercando:
+
+"Quanti anni ha Marco?"
+
+non fare RAG.
+
+Query:
+
+character.age
+
+
+Se cerchi:
+
+"Quali scene mostrano il conflitto tra Marco e Maria?"
+
+allora RAG/GraphRAG.
+
+Questo rende il sistema più veloce, economico e affidabile.
+
+58. Terzo principio
+
+Generation should be local; consistency should be global.
+
+Il modello può generare una scena localmente.
+
+Ma la validazione deve poter guardare globalmente:
+
+scene
+ ↓
+project state
+ ↓
+timeline
+ ↓
+character history
+ ↓
+world rules
+ ↓
+style
+
+
+Non devi mettere tutto nel prompt.
+
+Devi mettere nel sistema la capacità di consultare tutto quando necessario.
+
+59. Quarto principio
+
+Every generated fact is a proposal until validated.
+
+Questa singola regola può prevenire una quantità enorme di memory corruption.
+
+60. Il modello concettuale finale
+
+Alla fine il sistema diventa:
+
+                         PROJECT
+                            │
+                            ↓
+                     CANONICAL STATE
+                            │
+             ┌──────────────┼──────────────┐
+             ↓              ↓              ↓
+          WORLD         CHARACTERS        PLOT
+             │              │              │
+             └──────────────┼──────────────┘
+                            ↓
+                       MEMORY LAYER
+                            │
+                ┌───────────┼───────────┐
+                ↓           ↓           ↓
+             Vector       Graph      Summaries
+                │           │           │
+                └───────────┼───────────┘
+                            ↓
+                     CONTEXT COMPILER
+                            ↓
+                         AGENTS
+                            ↓
+                         LLMs
+                            ↓
+                        ARTIFACT
+                            ↓
+                      VALIDATORS
+                            ↓
+                     STATE TRANSITION
+                            ↓
+                     UPDATED PROJECT
+
+
+Questa, secondo me, è la direzione giusta.
+
+61. La nostra prossima fase di progettazione
+
+Prima di scrivere codice, io farei quattro documenti tecnici derivati da questo:
+
+Project State Specification — esattamente quali entità, stati, eventi e relazioni dobbiamo rappresentare.
+Agent & Workflow Specification — quali agenti esistono, input/output, tool, orchestrazione e condizioni di stop.
+Memory & Retrieval Specification — hierarchical memory, embeddings, GraphRAG, context compilation e budget.
+Consistency & Evaluation Specification — come misuriamo oggettivamente character consistency, continuity e style consistency.
+
+Il primo, il Project State Specification, è quello da fare per primo: finché non decidiamo cosa il sistema considera "stato", "memoria", "fatto", "evento", "belief", "canon", ecc., rischiamo di costruire gli agenti sulla base di astrazioni sbagliate.
+
+Da lì possiamo arrivare abbastanza naturalmente a schema DB + API + event model + pseudocodice dell'orchestrator + primo MVP tecnico.

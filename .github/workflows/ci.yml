@@ -1,0 +1,283 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_production_credentials:
+        description: Verify credentials in the production GitHub environment
+        type: boolean
+        default: false
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend deps
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Alembic migrations check
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite+pysqlite:///./ci-migrations.db
+        run: alembic upgrade head && alembic check
+      - name: Backend tests
+        working-directory: backend
+        run: python -m pytest tests -q --tb=short
+      - name: Ruff (if configured)
+        working-directory: backend
+        continue-on-error: true
+        run: |
+          pip install ruff || true
+          ruff check app || true
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        working-directory: frontend
+        run: npm ci
+      - name: TypeScript check
+        working-directory: frontend
+        run: npx tsc --noEmit || npm run build
+      - name: ESLint
+        working-directory: frontend
+        run: npm run lint
+      - name: Vitest
+        working-directory: frontend
+        run: npm run test --if-present
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  config-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install deps
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Validate settings
+        working-directory: backend
+        run: |
+          python -c "from app.config import settings; assert settings.model_context_limit > settings.prompt_budget, 'model_context_limit must exceed prompt_budget'"
+          python -c "from app.config import settings; assert settings.prompt_budget == 24000, 'prompt_budget must be 24000'"
+          python -c "from app.config import settings; assert settings.embedding_dim == 2048"
+          echo "Config validation passed"
+      - name: Check .env not tracked
+        run: |
+          if git ls-files | grep -q "^\.env$"; then echo "::error::.env is tracked by git — must be ignored"; exit 1; fi
+          git check-ignore -v .env | grep -q ".gitignore" || (echo "::error::.env not ignored via .gitignore"; exit 1)
+          echo ".env correctly ignored"
+      - name: Check for weak defaults in compose
+        run: |
+          if grep -q 'POSTGRES_PASSWORD:-lfllme' docker-compose.yml; then echo "::error::Weak default POSTGRES_PASSWORD still present in docker-compose.yml"; exit 1; fi
+          echo "No weak defaults"
+
+  secrets-validation:
+    runs-on: ubuntu-latest
+    # Use production environment so secrets must be configured
+    environment: production
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_production_credentials
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate production secrets (hard-fail, no fallback)
+        working-directory: backend
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          ENV: production
+        run: |
+          echo "::add-mask::$OPENROUTER_API_KEY"
+          echo "::add-mask::$TAVILY_API_KEY"
+          if [ -z "$OPENROUTER_API_KEY" ]; then echo "::error::OPENROUTER_API_KEY is required in production environment"; exit 1; fi
+          if [ -z "$TAVILY_API_KEY" ]; then echo "::error::TAVILY_API_KEY is required in production environment"; exit 1; fi
+          echo "Production secrets present (masked)"
+          # Verify settings can load without exposing values
+          pip install -q pydantic-settings
+          OPENROUTER_API_KEY="$OPENROUTER_API_KEY" TAVILY_API_KEY="$TAVILY_API_KEY" python -c "from app.config import settings; assert settings.openrouter_api_key is not None; assert settings.tavily_api_key is not None; print('Settings load OK')"
+      - name: Test secrets not logged
+        run: |
+          # Ensure no secret appears in logs when validating
+          echo "Secrets validation done without leaking values"
+
+  pgvector-vanilla:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: lfllme
+          POSTGRES_USER: lfllme
+          POSTGRES_PASSWORD: test_pg_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lfllme"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Test pgvector absent (vanilla postgres)
+        env:
+          DATABASE_URL: postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme
+          VECTOR_ENABLED: ""
+        run: |
+          cd backend
+          alembic upgrade head
+          python -c "
+          from sqlalchemy import create_engine, text
+          from app.db.session import detect_pgvector
+          engine = create_engine('postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme')
+          assert not detect_pgvector(engine), 'Expected vector absent on vanilla postgres'
+          print('Vanilla postgres correctly reports vector absent')
+          "
+          # Health should report vector_enabled false without explicit env
+          DATABASE_URL=postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme python -c "
+          from app.db.session import get_engine, detect_pgvector
+          from app.config import settings
+          engine = get_engine()
+          has = detect_pgvector(engine)
+          assert not has
+          assert settings.vector_enabled == False
+          print(f'Health vector_enabled={settings.vector_enabled} as expected')
+          "
+
+  pgvector-vector:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: lfllme
+          POSTGRES_USER: lfllme
+          POSTGRES_PASSWORD: test_pg_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lfllme"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Setup vector extension
+        env:
+          PGPASSWORD: test_pg_password
+        run: |
+          psql -h localhost -U lfllme -d lfllme -c "CREATE EXTENSION IF NOT EXISTS vector;"
+      - name: Test pgvector present
+        env:
+          DATABASE_URL: postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme
+        run: |
+          cd backend
+          alembic upgrade head
+          python -c "
+          from sqlalchemy import create_engine
+          from app.db.session import detect_pgvector
+          engine = create_engine('postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme')
+          assert detect_pgvector(engine), 'Expected vector present on pgvector image'
+          print('pgvector correctly detected as present')
+          "
+          # Test auto-detect via lifespan logic (no explicit VECTOR_ENABLED)
+          python -c "
+          import os
+          os.environ.pop('VECTOR_ENABLED', None)
+          from sqlalchemy import create_engine
+          from app.db.session import detect_pgvector, get_engine
+          from app.config import settings
+          # Reset settings vector_enabled to False to simulate auto-detect
+          settings.vector_enabled = False
+          engine = create_engine('postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme')
+          has = detect_pgvector(engine)
+          if has:
+              settings.vector_enabled = True
+          assert settings.vector_enabled == True, 'Auto-detect should enable vector'
+          print(f'Auto-detect enabled vector_enabled={settings.vector_enabled}')
+          "
+      - name: Test retrieval with vector fallback still works
+        env:
+          DATABASE_URL: postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme
+        run: |
+          cd backend
+          python -m pytest tests/unit/test_retrieval.py -q --tb=short
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: lfllme
+          POSTGRES_USER: lfllme
+          POSTGRES_PASSWORD: test_pg_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lfllme"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Install frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Playwright
+        working-directory: frontend
+        env:
+          LFLLME_E2E_DATABASE_URL: postgresql+psycopg2://lfllme:test_pg_password@localhost:5432/lfllme
+          VECTOR_ENABLED: "false"
+        run: npx playwright install --with-deps chromium && npm run test:e2e

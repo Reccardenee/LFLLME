@@ -1,0 +1,9 @@
+{
+  "description": "Expected validator verdicts for golden claims",
+  "version": "1.0.0",
+  "cases": {
+    "golden-contradiction-001": {"claim": "Marco was 20", "expected_violation": "LOCKED_FACT_CONFLICT", "severity": "high", "canonical": "Marco.age=34 locked"},
+    "golden-contradiction-002": {"claim": "Marco trusts Maria", "expected_violation": "trust_flip", "severity": "high"},
+    "golden-knowledge-002": {"claim": "The killer is X revealed in chapter 5", "expected_violation": "premature_reveal", "severity": "high"}
+  }
+}
