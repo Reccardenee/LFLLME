@@ -51,6 +51,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install
         working-directory: frontend
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: npm ci
       - name: TypeScript check
         working-directory: frontend
@@ -271,6 +273,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Install frontend
         working-directory: frontend
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: npm ci
       - name: Build frontend
         working-directory: frontend
